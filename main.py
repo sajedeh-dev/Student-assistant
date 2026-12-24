@@ -1,4 +1,4 @@
-from services import Note, Group
+from app.services import Note, Group
 
 
 # 1) Create notes -> IDs are automatic (1, 2, 3)
