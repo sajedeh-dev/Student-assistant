@@ -1,221 +1,107 @@
 """Provide business operations and validation for groups."""
 
-import uuid
-
-from backend.services.storage import Storage
+from app.crud.groups_crud import GroupCRUD
+from app.crud.notes_crud import NoteCRUD
+from app.models import Group
 
 
 class GroupService:
-    """Create, retrieve, update, and delete groups."""
+    """Create, retrieve, update, and delete groups.
+
+    Every method raises ValueError when the input is invalid
+    or the group does not exist.
+    """
 
     MAX_NAME_LENGTH = 50
 
-    def init(self, storage=None):
-        """Initialize the service with a storage backend.
-
-        Args:
-            storage: Storage-compatible object to use. A default
-                Storage instance is created when omitted.
-        """
-        self.storage = storage or Storage()
-
-    def create(self, name, description=""):
-        """Create and persist a group.
-
-        Args:
-            name: Required group name, limited to 50 characters.
-            description: Optional group description.
-
-        Returns:
-            The created group, including its generated ID.
-
-        Raises:
-            ValueError: If the name or description is invalid,
-                or the name already exists.
-        """
+    async def create(self, name: str, description: str = "") -> Group:
+        """Validate and save a new group. Names must be unique."""
         name = self._validate_name(name)
         description = self._validate_description(description)
+        await self._check_name_is_free(name)
 
-        groups = self.storage.get_groups()
+        return await GroupCRUD.create_group(name, description)
 
-        if self._name_exists(name):
-            raise ValueError("Group name already exists.")
+    async def read(self, group_id: int) -> Group:
+        """Return one group with its notes."""
+        return self._require_group(await GroupCRUD.get_group(group_id))
 
-        group = {
-            "id": str(uuid.uuid4()),
-            "name": name,
-            "description": description,
-            "note_ids": [],
-        }
+    async def read_all(self) -> list[Group]:
+        """Return all groups with their notes."""
+        return await GroupCRUD.get_all_groups()
 
-        groups[group["id"]] = group
-        self.storage.save_groups(groups)
-
-        return group
-
-    def read(self, group_id=None):
-        """Read all groups or retrieve one group by ID.
-
-        Args:
-            group_id: ID of the group to retrieve. If omitted,
-                all groups are returned.
-
-        Returns:
-            A list of groups or a single group.
-
-        Raises:
-            ValueError: If the requested group does not exist.
-        """
-        groups = self.storage.get_groups()
-
-        if group_id is None:
-            return list(groups.values())
-
-        if group_id in groups:
-            return groups[group_id]
-
-        raise ValueError("Group not found.")
-
-    def edit(self, group_id, name=None, description=None):
-        """Update a group's name or description.
-
-        Args:
-            group_id: ID of the group to update.
-            name: New group name, or None to leave unchanged.
-            description: New description, or None to leave unchanged.
-
-        Returns:
-            The updated group.
-
-        Raises:
-            ValueError: If the group or updated fields are invalid,
-                or the new name already exists.
-        """
-        groups = self.storage.get_groups()
-
-        if group_id not in groups:
-            raise ValueError("Group not found.")
-
-        group = groups[group_id]
-
+    async def edit(
+        self,
+        group_id: int,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> Group:
+        """Update a group. None leaves a field unchanged."""
         if name is not None:
             name = self._validate_name(name)
-
-            if group["name"].casefold() != name.casefold():
-                if self._name_exists(name):
-                    raise ValueError("Group name already exists.")
-
-            group["name"] = name
+            await self._check_name_is_free(name, ignore_group_id=group_id)
 
         if description is not None:
-            group["description"] = self._validate_description(description)
+            description = self._validate_description(description)
 
-        self.storage.save_groups(groups)
+        return self._require_group(
+            await GroupCRUD.update_group(group_id, name, description)
+        )
 
-        return group
-
-    def delete(self, group_id):
-        """Delete a group without deleting its notes.
-
-        Args:
-            group_id: ID of the group to delete.
-
-        Returns:
-            The deleted group.
-
-        Raises:
-            ValueError: If the group does not exist.
-        """
-        groups = self.storage.get_groups()
-
-        if group_id not in groups:
+    async def delete(self, group_id: int) -> None:
+        """Delete a group without deleting its notes."""
+        if not await GroupCRUD.delete_group(group_id):
             raise ValueError("Group not found.")
 
-        deleted_group = groups.pop(group_id)
-        self.storage.save_groups(groups)
-
-        return deleted_group
-
-    def add_note(self, group_id, note_id):
+    async def add_note(self, group_id: int, note_id: int) -> Group:
         """Add an existing note to a group.
 
         A note can belong to multiple groups, but it can only
         appear once in each group.
-
-        Args:
-            group_id: ID of the target group.
-            note_id: ID of the note to add.
-
-        Returns:
-            The updated group.
-
-        Raises:
-            ValueError: If the group or note does not exist,
-                or the note is already in the group.
         """
-        groups = self.storage.get_groups()
-        notes = self.storage.get_all()
+        group = await self.read(group_id)
 
-        if group_id not in groups:
-            raise ValueError("Group not found.")
-
-        if note_id not in notes:
+        if await NoteCRUD.get_note(note_id) is None:
             raise ValueError("Note not found.")
 
-        group = groups[group_id]
-
-        if note_id in group["note_ids"]:
+        if any(note.id == note_id for note in group.notes):
             raise ValueError("Note already exists in this group.")
 
-        group["note_ids"].append(note_id)
+        return self._require_group(await GroupCRUD.add_note(group_id, note_id))
 
-        self.storage.save_groups(groups)
+    async def remove_note(self, group_id: int, note_id: int) -> Group:
+        """Remove a note from a group without deleting the note."""
+        group = await self.read(group_id)
 
-        return group
-
-    def remove_note(self, group_id, note_id):
-        """Remove a note from a group without deleting the note.
-
-        Args:
-            group_id: ID of the group.
-            note_id: ID of the note to remove.
-
-        Returns:
-            The updated group.
-
-        Raises:
-            ValueError: If the group or note membership does not exist.
-        """
-        groups = self.storage.get_groups()
-
-        if group_id not in groups:
-            raise ValueError("Group not found.")
-
-        group = groups[group_id]
-
-        if note_id not in group["note_ids"]:
+        if all(note.id != note_id for note in group.notes):
             raise ValueError("Note not found in this group.")
 
-        group["note_ids"].remove(note_id)
-
-        self.storage.save_groups(groups)
-
-        return group
+        return self._require_group(
+            await GroupCRUD.remove_note(group_id, note_id)
+        )
 
     # ---------- validation ----------
 
-    def _validate_name(self, name):
-        """Validate and normalize a group name.
+    @staticmethod
+    def _require_group(group: Group | None) -> Group:
+        """Turn a missing group (None) into a clear error."""
+        if group is None:
+            raise ValueError("Group not found.")
 
-        Args:
-            name: Group name to validate.
+        return group
 
-        Returns:
-            The name with surrounding whitespace removed.
+    @staticmethod
+    async def _check_name_is_free(
+        name: str, ignore_group_id: int | None = None
+    ) -> None:
+        """Raise ValueError if another group already uses this name."""
+        group = await GroupCRUD.get_group_by_name(name)
 
-        Raises:
-            ValueError: If the name is missing or exceeds 50 characters.
-        """
+        if group is not None and group.id != ignore_group_id:
+            raise ValueError("Group name already exists.")
+
+    def _validate_name(self, name: str) -> str:
+        """Return the name without surrounding spaces."""
         if not isinstance(name, str) or not name.strip():
             raise ValueError("Group name is required.")
 
@@ -226,37 +112,10 @@ class GroupService:
 
         return name
 
-    def _validate_description(self, description):
-        """Validate a group description.
-
-        Args:
-            description: Description to validate.
-
-        Returns:
-            The unchanged description.
-
-        Raises:
-            ValueError: If description is not a string.
-        """
+    @staticmethod
+    def _validate_description(description: str) -> str:
+        """Return the description unchanged if it is a string."""
         if not isinstance(description, str):
             raise ValueError("Description must be a string.")
 
         return description
-
-    def _name_exists(self, name):
-        """Check whether a group name already exists.
-
-        Comparison is case-insensitive.
-
-        Args:
-            name: Group name to check.
-
-        Returns:
-            True if the name already exists, otherwise False.
-        """
-        groups = self.storage.get_groups()
-
-        return any(
-            group["name"].casefold() == name.casefold()
-            for group in groups.values()
-        )

@@ -1,9 +1,8 @@
-
 """
 CRUD operations for Note model.
 """
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db import SessionLocal
 from app.models import Note
@@ -14,17 +13,14 @@ class NoteCRUD:
 
     # CREATE
     @staticmethod
-    async def create_note(title: str, content: str) -> Note:
+    async def create_note(title: str, content: str = "") -> Note:
         """Create a new note."""
 
         # ایجاد Session برای ارتباط با دیتابیس
         async with SessionLocal() as session:
 
             # ساخت یک نمونه جدید از مدل Note
-            note = Note(
-                title=title,
-                content=content
-            )
+            note = Note(title=title, content=content)
 
             # اضافه کردن Note به Session
             session.add(note)
@@ -52,14 +48,27 @@ class NoteCRUD:
             # برگرداندن Note یا None
             return result.scalar_one_or_none()
 
+    # READ ALL
+    @staticmethod
+    async def get_all_notes() -> list[Note]:
+        """Retrieve all notes from the database."""
+
+        async with SessionLocal() as session:
+
+            # بدون order_by، ترتیب نتایج در PostgreSQL تضمینی نیست
+            result = await session.execute(select(Note).order_by(Note.id))
+
+            # استخراج تمام Noteها به‌صورت لیست
+            return list(result.scalars().all())
+
     # UPDATE
     @staticmethod
     async def update_note(
         note_id: int,
-        title: str,
-        content: str
+        title: str | None = None,
+        content: str | None = None,
     ) -> Note | None:
-        """Update an existing note."""
+        """Update an existing note. None leaves a field unchanged."""
 
         async with SessionLocal() as session:
 
@@ -74,9 +83,12 @@ class NoteCRUD:
             if note is None:
                 return None
 
-            # اعمال تغییرات روی فیلدهای Note
-            note.title = title
-            note.content = content
+            # اعمال تغییرات فقط روی فیلدهایی که مقدار گرفته‌اند
+            if title is not None:
+                note.title = title
+
+            if content is not None:
+                note.content = content
 
             # ذخیره تغییرات در دیتابیس
             await session.commit()
@@ -84,22 +96,26 @@ class NoteCRUD:
 
             return note
 
+    # UPDATE (views)
+    @staticmethod
+    async def increment_views(note_id: int) -> Note | None:
+        """Add one to the view count of a note."""
 
-        # READ ALL
-        @staticmethod
-        async def get_all_notes() -> list[Note]:
-            """Retrieve all notes from the database."""
+        async with SessionLocal() as session:
 
-            # ایجاد Session برای ارتباط با دیتابیس
-            async with SessionLocal() as session:
+            # جمع زدن داخل خود دیتابیس انجام می‌شود تا
+            # اگر دو نفر همزمان باز کردند، هیچ بازدیدی گم نشود
+            result = await session.execute(
+                update(Note)
+                .where(Note.id == note_id)
+                .values(views=Note.views + 1)
+                .returning(Note)
+            )
 
-                # دریافت تمام رکوردهای جدول Note
-                result = await session.execute(
-                    select(Note)
-                )
+            note = result.scalar_one_or_none()
+            await session.commit()
 
-                # استخراج تمام Noteها به‌صورت لیست
-                return list(result.scalars().all())
+            return note
 
     # DELETE
     @staticmethod
