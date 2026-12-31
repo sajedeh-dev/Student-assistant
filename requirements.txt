@@ -2,3 +2,6 @@ SQLAlchemy[asyncio]
 asyncpg
 alembic
 python-dotenv
+pyyaml
+fastapi
+uvicorn

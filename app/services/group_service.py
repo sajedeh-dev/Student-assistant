@@ -3,6 +3,7 @@
 from app.crud.groups_crud import GroupCRUD
 from app.crud.notes_crud import NoteCRUD
 from app.models import Group
+from app.setting import GROUP_MAX_NAME_LENGTH
 
 
 class GroupService:
@@ -12,7 +13,7 @@ class GroupService:
     or the group does not exist.
     """
 
-    MAX_NAME_LENGTH = 50
+    MAX_NAME_LENGTH = GROUP_MAX_NAME_LENGTH
 
     async def create(self, name: str, description: str = "") -> Group:
         """Validate and save a new group. Names must be unique."""

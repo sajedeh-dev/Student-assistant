@@ -2,6 +2,7 @@
 
 from app.crud.notes_crud import NoteCRUD
 from app.models import Note
+from app.setting import NOTE_MAX_TITLE_LENGTH
 
 
 class NoteService:
@@ -11,7 +12,7 @@ class NoteService:
     or the note does not exist.
     """
 
-    MAX_TITLE_LENGTH = 100
+    MAX_TITLE_LENGTH = NOTE_MAX_TITLE_LENGTH
 
     async def create(self, title: str, content: str = "") -> Note:
         """Validate and save a new note."""
