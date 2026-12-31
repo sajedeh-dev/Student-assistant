@@ -13,4 +13,3 @@ docker compose up -d
 .venv\Scripts\python.exe main.py
 ```
 
-راهنمای کامل و قدم‌به‌قدم فارسی: [GUIDE.md](GUIDE.md)
